@@ -6,7 +6,7 @@ registerGame({
   color:'#b8c6f0',duration:null,noDaily:true,noCountdown:true,
   howto:[
     ['🀄','34枚から13枚を選んで、満貫以上で上がれる聴牌をつくろう（リーチは自動で1翻）'],
-    ['🛠','「役をえらぶ」「ランダム」で手を自動で作れる。あとから入れ替えもOK'],
+    ['🛠','「役をえらぶ」「ランダム」で手を自動で作れる。入れ替え・一つ戻す・リセットもOK'],
     ['✂','残りの牌から交互に17枚ずつ切る。1打目はリーチ宣言。相手の捨て牌が満貫の待ちならロン！'],
     ['⚠','自分の待ち牌を切る・見逃すとフリテンになり、その局はロンできない'],
     ['🀫','赤5は各1枚。裏ドラは上がった時の点数にだけ足す（満貫の条件には入らない）'],
@@ -17,6 +17,7 @@ registerGame({
     let th=MJX.THEMES.night;
     const G={round:0,scores:[25000,25000],log:[]};
     let R=null,E=null,myCtx=null,cpu=null,phase='build',msg='',msgT=0;
+    let hist=[],waitSel=-1; // 手牌づくりの「一つ戻す」用の履歴 / 役を見る待ち(-1=いちばん高い待ち)
     let hand=[],rest=[],sel=-1,ev=null,timeLeft=BUILD_SEC,avail=[],anyMangan=true,pick={yaku:-1,k:0,list:[]};
     let pend=-1,cpuT=0,ask=null,lastCpu=-1,result=null,resultT=0,reachFx=[0,0];
     /* 打牌音(自分・CPU共通)とリーチ宣言音 */
@@ -28,7 +29,8 @@ registerGame({
     let g0=null; // draw 中の描画先
     /* ---- レイアウト ---- */
     const BL={hand:{x0:15,y:108,w:28,h:40,gap:2},rest:{x0:6,y:274,w:32,h:44,gap:2,cols:12,rowH:50},
-      yaku:{x0:6,y:432,w:64,h:28,gap:4,cols:6},alt:{x:12,y:566,w:190,h:46},ok:{x:218,y:566,w:190,h:46}};
+      yaku:{x0:6,y:432,w:64,h:28,gap:4,cols:6},alt:{x:12,y:566,w:190,h:46},ok:{x:218,y:566,w:190,h:46},
+      undo:{x:12,y:622,w:190,h:40},reset:{x:218,y:622,w:190,h:40}};
     const PL={cpuHand:{y:104,w:22,h:30},cpuRiver:{x0:84,y:142,w:26,h:34,gap:2,cols:9,rowH:38},
       myRiver:{x0:84,y:290,w:26,h:34,gap:2,cols:9,rowH:38},hand:{x0:15,y:390,w:28,h:40,gap:2},
       rest:{x0:7,y:512,w:34,h:46,gap:3,cols:11,rowH:62},ron:{x:24,y:648,w:180,h:50},pass:{x:216,y:648,w:180,h:50}};
@@ -46,9 +48,22 @@ registerGame({
       pend=-1;ask=null;lastCpu=-1;result=null;reachFx=[0,0];phase='build';
       if(!anyMangan){place(E.nearest());say('この配牌では満貫以上の聴牌が作れません。一番近い聴牌で進みます（この局はロンできません）',6);}
       else say('役をえらぶか、牌をタップして13枚えらんでね',4);
+      hist=[];
     }
-    function place(s){hand=s.hand.slice();rest=s.rest.slice();sel=-1;reeval();}
-    function reeval(){ev=hand.length===13?m17Evaluate(hand,myCtx):null;}
+    function place(s){if(phase==='build')snap();hand=s.hand.slice();rest=s.rest.slice();sel=-1;reeval();}
+    function reeval(){ev=hand.length===13?m17Evaluate(hand,myCtx):null;waitSel=-1;}
+    function snap(){hist.push({hand:hand.slice(),rest:rest.slice()});if(hist.length>60)hist.shift();}
+    function undo(){const h=hist.pop();if(!h){say('もどせる手がありません');A.bad();return;}
+      hand=h.hand;rest=h.rest;sel=-1;reeval();A.tick();}
+    function resetHand(){if(!hand.length){A.bad();return;}snap();rest=MJX.sortIds(rest.concat(hand));hand=[];sel=-1;pick={yaku:-1,k:0,list:[]};reeval();A.pop();say('手牌を空にしました（一つ戻すで元にもどせます）');}
+    /* 役を見る待ち: タップで選んだ待ち、なければ満貫の待ちで翻がいちばん高いもの */
+    function shownWait(waits){if(!waits.length)return null;if(waitSel>=0&&waitSel<waits.length)return waits[waitSel];
+      return waits.slice().sort((a,b)=>(b.mangan-a.mangan)||(b.han-a.han))[0];}
+    const tName=w=>(w.red?'赤':'')+MJ.NAMES[w.tile];
+    function yakuLine(waits,x,y,maxW){const w=shownWait(waits);if(!w)return;
+      const ys=w.yaku.map(v=>v.name+(w.yakuman?'':v.han)).join('・');
+      MJX.text(g0,tName(w)+'で: '+ys+'  '+(w.yakuman?'役満':w.han+'翻'),x,y,10.5,w.mangan?th.text:th.sub,'left',700,maxW);}
+    const hitWait=(waits,x0,y,x,yy)=>{for(let i=0;i<Math.min(waits.length,7);i++){const wx=x0+i*50;if(x>=wx-4&&x<=wx+28&&yy>=y-4&&yy<=y+44)return i;}return -1;};
     const canDecide=()=>hand.length===13&&(ev&&ev.mangan||!anyMangan);
     function choose(yi){
       if(yi>=0&&!avail[yi]){say('この34枚では'+M17_ASSIST_YAKU[yi][0]+'で満貫の聴牌は作れません');A.bad();return;}
@@ -144,13 +159,13 @@ registerGame({
       // 判定パネル
       rr(g0,8,156,W-16,104,10);g0.fillStyle=th.panel;g0.fill();
       if(!ev)MJX.text(g0,'13枚そろうと待ちと翻がここに出ます',18,176,12,th.sub);
-      else if(!ev.tenpai)MJX.text(g0,'聴牌していません',18,176,13,th.danger,'left',800);
+      else if(!ev.tenpai){const sh=MJ.shanten(MJX.counts(hand),0);
+        MJX.text(g0,'聴牌していません'+(sh>0?'（'+sh+'向聴）':''),18,176,13,th.danger,'left',800);}
       else{
         const mw=ev.waits.filter(w=>w.mangan),left=mw.reduce((n,w)=>n+m17Left(w,R.pool[0],[R.doraIndicator]),0);
         MJX.text(g0,mw.length?'満貫OK！ 満貫の待ち'+mw.length+'種・相手側に残り'+left+'枚':'聴牌（満貫に届く待ちがない）',18,174,13,mw.length?th.good:th.accent,'left',800);
         waitsRow(ev.waits,18,186,7);
-        const best=mw.sort((a,b)=>b.han-a.han)[0];
-        if(best)MJX.text(g0,best.yaku.map(y=>y.name).join('・'),18,248,10,th.sub);
+        yakuLine(ev.waits,18,248,W-40);
         if(m17ForcedFuriten(rest,ev.waits))MJX.text(g0,'⚠ このままだと必ずフリテン（のこりに待ち牌5枚以上）',W-18,174,10,th.danger,'right',800);
       }
       MJX.text(g0,'のこり '+rest.length+'枚',14,266,11,th.sub);
@@ -163,6 +178,8 @@ registerGame({
       }
       if(msgT>0)MJX.text(g0,msg,W/2,546,12,th.accent,'center',800);
       MJX.drawBtn(g0,BL.alt,'べつの形',th,{off:!pick.list.length});
+      MJX.drawBtn(g0,BL.undo,'一つ戻す',th,{off:!hist.length,size:14});
+      MJX.drawBtn(g0,BL.reset,'リセット',th,{off:!hand.length,size:14});
       MJX.drawBtn(g0,BL.ok,'けってい '+Math.ceil(timeLeft)+'s',th,{off:!canDecide(),col:canDecide()?'#e0567a':null,size:16});
     }
     const yakuBtn=i=>{const L=BL.yaku;return {x:L.x0+(i%L.cols)*(L.w+L.gap),y:L.y+Math.floor(i/L.cols)*(L.h+L.gap),w:L.w,h:L.h};};
@@ -191,7 +208,8 @@ registerGame({
       for(let i=0;i<13;i++){const c=cellAt(PL.hand,i);RT(R.hand[0][i],c.x,c.y,PL.hand.w,PL.hand.h);}
       MJX.text(g0,R.valid[0]?'待ち':'待ち（この局はロンなし）',14,444,11,th.sub);
       waitsRow(R.waits[0],70,438,7);
-      MJX.text(g0,R.furiten[0]?'⚠ フリテン中（この局はロンできません）':'',W/2,490,13,th.danger,'center',800);
+      if(R.furiten[0])MJX.text(g0,'⚠ フリテン中（この局はロンできません）',W/2,492,13,th.danger,'center',800);
+      else yakuLine(R.waits[0],14,492,W-28);
       const S={visible:new Array(34).fill(0),genbutsu:new Array(34).fill(false)};
       for(const id of R.river[1]){S.visible[id>>2]++;S.genbutsu[id>>2]=true;}
       for(const id of R.river[0])S.visible[id>>2]++;
@@ -249,18 +267,21 @@ registerGame({
         if(phase==='build'){
           let i=hitCell(BL.hand,13,x,y);
           if(i>=0&&hand[i]!=null){
-            if(sel===i){rest=MJX.sortIds(rest.concat(hand[i]));hand.splice(i,1);sel=-1;reeval();}else sel=i;
+            if(sel===i){snap();rest=MJX.sortIds(rest.concat(hand[i]));hand.splice(i,1);sel=-1;reeval();}else sel=i;
             A.tick();return;
           }
           i=hitCell(BL.rest,rest.length,x,y);
           if(i>=0){
-            if(sel>=0){const s=m17Swap(hand,rest,sel,i);hand=s.hand;rest=s.rest;sel=-1;}
-            else if(hand.length<13){hand=MJX.sortIds(hand.concat(rest[i]));rest.splice(i,1);}
+            if(sel>=0){snap();const s=m17Swap(hand,rest,sel,i);hand=s.hand;rest=s.rest;sel=-1;}
+            else if(hand.length<13){snap();hand=MJX.sortIds(hand.concat(rest[i]));rest.splice(i,1);}
             else{say('入れ替える手牌を先にタップしてね');A.bad();return;}
             reeval();A.tick();return;
           }
           for(let k=0;k<=M17_ASSIST_YAKU.length;k++)if(MJX.hit(yakuBtn(k),x,y)){choose(k===M17_ASSIST_YAKU.length?-1:k);return;}
           if(MJX.hit(BL.alt,x,y)){nextAlt();return;}
+          if(MJX.hit(BL.undo,x,y)){undo();return;}
+          if(MJX.hit(BL.reset,x,y)){resetHand();return;}
+          if(ev&&ev.tenpai){const k=hitWait(ev.waits,18,186,x,y);if(k>=0){waitSel=k;A.tick();return;}}
           if(MJX.hit(BL.ok,x,y)){
             if(canDecide())decide(false);
             else{say(hand.length<13?'13枚えらんでね':ev&&!ev.tenpai?'聴牌していません':'満貫以上の待ちがまだありません');A.bad();}
@@ -269,6 +290,7 @@ registerGame({
         }
         if(phase!=='play')return;
         if(ask){if(MJX.hit(PL.ron,x,y))answer(true);else if(MJX.hit(PL.pass,x,y))answer(false);return;}
+        {const k=hitWait(R.waits[0],70,438,x,y);if(k>=0){waitSel=k;A.tick();return;}}
         if(R.turn!==0||R.end)return;
         const i=hitCell(PL.rest,R.rest[0].length,x,y);
         if(i<0){pend=-1;return;}

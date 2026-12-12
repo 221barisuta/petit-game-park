@@ -127,9 +127,9 @@ const MJX=(()=>{
     g.textAlign='center';g.textBaseline='middle';g.fillText(label,b.x+b.w/2,b.y+b.h/2+1);
     g.restore();
   }
-  function text(g,s,x,y,size,col,align,weight){
+  function text(g,s,x,y,size,col,align,weight,maxW){ // maxW: はみ出す時は横に縮める
     g.fillStyle=col;g.font=`${weight||700} ${size}px ${FONT}`;
-    g.textAlign=align||'left';g.textBaseline='middle';g.fillText(s,x,y);
+    g.textAlign=align||'left';g.textBaseline='middle';if(maxW)g.fillText(s,x,y,maxW);else g.fillText(s,x,y);
   }
   return {EXTRA_YAKU,YAKUMAN,isKokushi,judgeFull,doraCount,isMangan,limitName,scoreValue,
     tileOf,isRed,counts,redCount,sortIds,THEMES,drawTable,hit,drawBtn,text};
