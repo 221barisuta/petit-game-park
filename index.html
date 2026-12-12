@@ -991,7 +991,7 @@ function statsWL(id){ // 対戦成績: {win,lose,draw,streak,streakType,bestStre
     JSON.parse(store.get('pgp2_stats_wl_'+id,'null'))||{});}
   catch(e){return {win:0,lose:0,draw:0,streak:0,streakType:'',bestStreak:0};}
 }
-function statsRecordWL(id,outcome){ // outcome: 'win'|'lose'|'draw'。ローカル対局のみ呼び出す(オンラインは#2便で別途)
+function statsRecordWL(id,outcome){ // outcome: 'win'|'lose'|'draw'。オンライン対局は recordOnlineMatch 経由
   const s=statsWL(id);
   s[outcome]=(s[outcome]||0)+1;
   if(outcome==='win'){s.streak=s.streakType==='win'?s.streak+1:1;s.streakType='win';s.bestStreak=Math.max(s.bestStreak,s.streak);}
@@ -1006,6 +1006,40 @@ function statsRecordMatch(id,outcome){
   store.set('pgp2_plays_'+id,String(playsOf(id)+1));
   statsBumpDay(id);
   statsRecordWL(id,outcome);
+}
+/* #records-yokoten オンライン対戦の勝敗も「きろく」へ。makeOnlineNet の state 受信ごとに呼ぶ。
+   サーバーは決着後の「まった」を受け付けない(versus-server系 undoMove)ので、決着stateを1回だけ記録すればよい。
+   2人ボード: seat='black'|'white'、result={winner}|{draw}。観戦('spectator')は記録しない。
+   手札ゲーム: state.youSeat(サーバー認証済みの席index)、status='ended' で ranking(七並べ/ページワン)か finished(大富豪)の1位=win。
+   再接続・リロードで同じ決着stateが再送されても二重計上しないよう、部屋コード+gameNo を保存して照合する。
+   スピードは専用ネット層(SpeedNet)側で記録済みなのでここは通らない。 */
+function onlineMatchOutcome(seat,g){
+  if(!g)return null;
+  if(g.result){
+    if(seat!=='black'&&seat!=='white')return null;
+    if(g.result.draw)return 'draw';
+    if(!g.result.winner)return null;
+    return g.result.winner===seat?'win':'lose';
+  }
+  if(g.status==='ended'){
+    const you=g.youSeat;
+    if(!Number.isInteger(you)||you<0)return null;
+    const order=Array.isArray(g.ranking)&&g.ranking.length?g.ranking:Array.isArray(g.finished)?g.finished:null;
+    if(!order)return null;
+    return order.indexOf(you)===0?'win':'lose';
+  }
+  return null;
+}
+function recordOnlineMatch(gameId,code,seat,g){
+  try{
+    const outcome=onlineMatchOutcome(seat,g);
+    if(!outcome||!code||!gameId)return null;
+    const key='pgp2_stats_online_last_'+gameId,mark=String(code).toUpperCase()+'#'+(g.gameNo||0);
+    if(store.get(key,'')===mark)return null;
+    store.set(key,mark);
+    statsRecordMatch(gameId,outcome);
+    return outcome;
+  }catch(e){return null;}
 }
 /* #backlog1 レビュー対応: 五目/オセロは決着後も「まった」で直前手に戻せるため、
    決着直後にstatsRecordMatchした内容を丸ごとスナップショット→undo時に復元して二重計上を防ぐ */
@@ -1479,8 +1513,8 @@ function renderTotalRank(tt,tsub,wt,wsub){
 }
 /* #14 ユーザー情報画面: PROFILE の編集UI (開くのは scr-select の「👤なまえ・ランキング」) */
 /* #backlog1 じぶんのきろく画面: スコア系はGAMES登録順のうちscore対象のみ、対戦系は勝敗/連勝も表示 */
-const REC_SCORE_GAMES=['tea','lane','spot','mole','chinitsu','2048','chicken'];
-const REC_VS_GAMES=['ox','gomoku','othello','daifugo','nanarabe','pageone','speed','mahjong'];
+const REC_SCORE_GAMES=['tea','lane','spot','mole','chinitsu','2048','chicken','wordle','sudoku','mines'];
+const REC_VS_GAMES=['ox','gomoku','othello','connect4','dots','hasami','daifugo','nanarabe','pageone','speed','mahjong'];
 function setupRecords(){
   const list=$('recList');
   const render=()=>{
@@ -1629,6 +1663,23 @@ function runStatsTests(){
   ck('match-restore-reverts-plays',playsOf(mid)===1);
   ck('match-restore-reverts-wl',statsWL(mid).win===1);
   ['pgp2_plays_'+mid,'pgp2_stats_days_'+mid,'pgp2_stats_wl_'+mid].forEach(k=>{try{localStorage.removeItem(k);}catch(e){}});
+  // #records-yokoten オンライン対局の勝敗判定と二重計上防止
+  ck('online-board-win',onlineMatchOutcome('black',{result:{winner:'black'}})==='win');
+  ck('online-board-lose',onlineMatchOutcome('white',{result:{winner:'black'}})==='lose');
+  ck('online-board-draw',onlineMatchOutcome('white',{result:{draw:true}})==='draw');
+  ck('online-board-spectator',onlineMatchOutcome('spectator',{result:{winner:'black'}})===null);
+  ck('online-board-unfinished',onlineMatchOutcome('black',{result:null,status:'playing'})===null);
+  ck('online-card-ranking',onlineMatchOutcome(1,{status:'ended',youSeat:2,ranking:[2,0,1]})==='win');
+  ck('online-card-finished',onlineMatchOutcome(0,{status:'ended',youSeat:0,finished:[3,0]})==='lose');
+  ck('online-card-spectator',onlineMatchOutcome(-1,{status:'ended',youSeat:-1,ranking:[0,1,2]})===null);
+  ck('online-card-playing',onlineMatchOutcome(0,{status:'playing',youSeat:0,ranking:[]})===null);
+  const oid='__selftest_online__',okeys=['pgp2_plays_'+oid,'pgp2_stats_days_'+oid,'pgp2_stats_wl_'+oid,'pgp2_stats_online_last_'+oid];
+  okeys.forEach(k=>{try{localStorage.removeItem(k);}catch(e){}});
+  const og={result:{winner:'black'},gameNo:1};
+  ck('online-record-first',recordOnlineMatch(oid,'abc123','black',og)==='win'&&statsWL(oid).win===1&&playsOf(oid)===1);
+  ck('online-record-dedupe',recordOnlineMatch(oid,'ABC123','black',og)===null&&statsWL(oid).win===1&&playsOf(oid)===1);
+  ck('online-record-next-game',recordOnlineMatch(oid,'ABC123','white',{result:{winner:'black'},gameNo:2})==='lose'&&statsWL(oid).lose===1);
+  okeys.forEach(k=>{try{localStorage.removeItem(k);}catch(e){}});
   keys.forEach((k,i)=>store.set(k,saved[i][1]));
   return done();
 }
@@ -3377,7 +3428,9 @@ function makeOnlineNet(opts){
       if(m.type==='assigned'){state.seat=m.seat;if(m.token)store.set(seatKey(code),m.token);emit();}
       else if(m.type==='state'){state.game=m;
         // status はサーバー明示(m.status: 大富豪等の多人数ゲーム)を優先。無ければ2人対戦の従来判定
-        state.status=m.status||(m.result?'ended':((m.seats&&m.seats.black&&m.seats.white)?'playing':'waiting'));emit();}
+        state.status=m.status||(m.result?'ended':((m.seats&&m.seats.black&&m.seats.white)?'playing':'waiting'));
+        recordOnlineMatch(gameId,state.code,state.seat,m); // #records-yokoten オンラインの勝敗も「きろく」へ(1決着1回)
+        emit();}
       else if(m.type==='error'){state.error=m.msg||'';emit();}
       else if(m.type==='toast'){state.toastSeq++;state.toastMsg=m.msg||'';emit();} // 相手の待った通知など
       else if(m.type==='kicked'){state._kicked=true;state._left=true;disconnect();state.status='idle';state.code='';state.seat=null;state.game=null;emit();} // 着席者に退出させられた

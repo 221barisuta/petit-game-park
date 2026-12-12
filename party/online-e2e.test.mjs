@@ -109,6 +109,9 @@ const s1 = html.indexOf('function makeOnlineNet(opts){');
 const e1 = html.indexOf('return {st,enter,leave,mirror,showHint,undoOk,drawButtons,onTap};');
 if (s1 < 0 || e1 < 0) { console.error('[online e2e] index.html から makeOnlineNet/makeVsOnlineUI を抽出できませんでした'); process.exit(2); }
 const src = html.slice(s1, html.indexOf('\n}', e1) + 2);
+// きろく(統計)関数: オンライン決着を recordOnlineMatch で記録する (#records-yokoten)。旧index.htmlに無ければ空
+const sS = html.indexOf('function isoWeekKey(');
+const statsSrc = sS < 0 ? '' : html.slice(sS, html.indexOf('function skinLevelFor(', sS));
 // オセロ盤ロジック (合法手計算用。othello-parity.test.mjs と同じアンカー)
 const s2 = html.indexOf('const OTH_N=8;');
 const othSrc = html.slice(s2, html.indexOf('// --- #9', s2));
@@ -134,6 +137,7 @@ function makeEnv() { // クライアント1人分の隔離スコープ (store/�
   const el = { value: '', textContent: '', classList: { add() {}, remove() {} } };
   const env = {
     store: { _m: {}, get(k, d) { return k in this._m ? this._m[k] : d; }, set(k, v) { this._m[k] = v; } },
+    getInt: (k, d) => parseInt(env.store.get(k, String(d)), 10) || d,
     window: { PGP_CONFIG: { partyHost: HOST }, open() {} },
     location: { origin: 'http://e2e', pathname: '/' }, history: { replaceState() {} },
     document: {}, navigator: {},
@@ -149,8 +153,8 @@ function makeEnv() { // クライアント1人分の隔離スコープ (store/�
       optIn: () => false, setOptIn() {} },
   };
   const keys = Object.keys(env);
-  const fn = new Function(...keys, src + '\n' + othSrc + '\n' + c4Src + '\n' + dotsSrc + '\n' + hasamiSrc +
-    '\nreturn {GomokuNet,OthelloNet,TicTacToeNet,Connect4Net,DotsNet,HasamiNet,makeVsOnlineUI,getFlips,getValidMoves,c4Drop,c4CheckWin,dotsCompletedBy,hasLegalTo,hasApply};');
+  const fn = new Function(...keys, statsSrc + '\n' + src + '\n' + othSrc + '\n' + c4Src + '\n' + dotsSrc + '\n' + hasamiSrc +
+    '\nreturn {statsWL:typeof statsWL==="function"?statsWL:null,playsOf:typeof playsOf==="function"?playsOf:null,GomokuNet,OthelloNet,TicTacToeNet,Connect4Net,DotsNet,HasamiNet,makeVsOnlineUI,getFlips,getValidMoves,c4Drop,c4CheckWin,dotsCompletedBy,hasLegalTo,hasApply};');
   return { api: fn(...keys.map(k => env[k])), env };
 }
 
@@ -222,6 +226,10 @@ const code = () => 'e2e' + Math.random().toString(36).slice(2, 5); // 実行ご�
   }
   ck('gomoku:決着(黒勝ち)', await until(() => A.result && B.result, 6000, () => { A.mirror(); B.mirror(); }) && A.result.winner === 'black');
   ck('gomoku:決着演出は各1回', A.results === 1 && B.results === 1);
+  if (black.api.statsWL) { // #records-yokoten オンラインの勝敗が「きろく」に1回だけ入る
+    ck('gomoku:きろく 勝ち/負けを各1回記録', black.api.statsWL('gomoku').win === 1 && white.api.statsWL('gomoku').lose === 1
+      && black.api.playsOf('gomoku') === 1 && white.api.playsOf('gomoku') === 1);
+  }
   black.tapL(); // 再戦リクエスト
   await until(() => { white.env.labels.length = 0; white.OL.drawButtons({}); return white.env.labels.some(l => String(l).includes('うける')); }, 6000, () => { A.mirror(); B.mirror(); });
   white.env.labels.length = 0; white.OL.drawButtons({});
