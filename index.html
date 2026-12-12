@@ -9148,7 +9148,7 @@ const MJ=(()=>{
     }
     return best;
   }
-  return {HONOR,NAMES,YAOCHU,parse,shanten,ukeire,winTiles,decompose,YAKU,judgeYaku,
+  return {HONOR,NAMES,YAOCHU,parse,shanten,ukeire,winTiles,decompose,YAKU,judgeYaku,judgeOne,
     clearCache(){suitMemo.clear();shCache.clear();}};
 })();
 
@@ -9652,6 +9652,20 @@ const MJ_SOU_COLORS=[
 ];
 /* 8索は実物同様アーチ型(上下2段が弓なりに湾曲)。他の数字はMJ_PIPSの汎用配置を流用 */
 const MJ_SOU_PIPS_8=[[.22,.32],[.41,.19],[.59,.19],[.78,.32],[.22,.68],[.41,.81],[.59,.81],[.78,.68]];
+/* 牌の図柄画像 (CC0: assets/tiles/README.md)。120×160セル×10列のスプライト。
+   0-33=牌種 / 34-36=赤5(萬・筒・索)。読み込み前・失敗時は手描き図柄にフォールバック */
+const MJ_TILE_IMG=(()=>{
+  if(typeof Image==='undefined')return null;
+  const im=new Image();im.decoding='async';im.src='assets/tiles/tiles.png';return im;
+})();
+function mjTileImgReady(){return !!(MJ_TILE_IMG&&MJ_TILE_IMG.complete&&MJ_TILE_IMG.naturalWidth>0);}
+function mjDrawTileGlyph(g,t,red,x,y,w,fh,gray){ // 面の中に図柄を縦横比を保って中央寄せ
+  const idx=red&&t<27&&t%9===4?34+(t/9|0):t;
+  const sc=Math.min(w*.98/120,fh*.98/160),dw=120*sc,dh=160*sc;
+  if(gray&&'filter'in g)g.filter='grayscale(1)';
+  g.drawImage(MJ_TILE_IMG,(idx%10)*120,(idx/10|0)*160,120,160,x+(w-dw)/2,y+(fh-dh)/2,dw,dh);
+  if(gray&&'filter'in g)g.filter='none';
+}
 function mjRenderTile(g,t,x,y,w,h,o){
   o=o||{};
   g.save();
@@ -9667,6 +9681,7 @@ function mjRenderTile(g,t,x,y,w,h,o){
   if(o.back){rr(g,x+w*.12,y+fh*.12,w*.76,fh*.76,r*.7);g.fillStyle='#2c6e49';g.fill();g.restore();return;}
   const cx=x+w/2;
   const ink=c=>gray?'#7d838d':c; // グレーアウト時は図柄も灰色化
+  if(t!==31&&mjTileImgReady()){mjDrawTileGlyph(g,t,o.red,x,y,w,fh,gray);g.restore();return;}
   if(t>=MJ.HONOR){ // 字牌 (白=青枠の空白)
     if(t===31){
       g.strokeStyle=ink('#3f6fb0');g.lineWidth=Math.max(1.2,w*.06);
@@ -12180,7 +12195,10 @@ registerGame({
 /* ============================================================
    起動
    ============================================================ */
-boot();
 </script>
+<script src="games/mj-common.js"></script>
+<script src="games/mj-17-assist.js"></script>
+<script src="games/mj-17.js"></script>
+<script>boot();</script>
 </body>
 </html>
