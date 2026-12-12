@@ -7,7 +7,7 @@ registerGame({
   howto:[
     ['🀄','34枚から13枚を選んで、満貫以上で上がれる聴牌をつくろう（リーチは自動で1翻）'],
     ['🛠','「役をえらぶ」「ランダム」で手を自動で作れる。あとから入れ替えもOK'],
-    ['✂','残りの牌から交互に17枚ずつ切る。相手の捨て牌が満貫の待ちならロン！'],
+    ['✂','残りの牌から交互に17枚ずつ切る。1打目はリーチ宣言。相手の捨て牌が満貫の待ちならロン！'],
     ['⚠','自分の待ち牌を切る・見逃すとフリテンになり、その局はロンできない'],
     ['🀫','赤5は各1枚。裏ドラは上がった時の点数にだけ足す（満貫の条件には入らない）'],
     ['🏆','4局の持ち点で勝負（25000点から）'],
@@ -18,7 +18,11 @@ registerGame({
     const G={round:0,scores:[25000,25000],log:[]};
     let R=null,E=null,myCtx=null,cpu=null,phase='build',msg='',msgT=0;
     let hand=[],rest=[],sel=-1,ev=null,timeLeft=BUILD_SEC,avail=[],anyMangan=true,pick={yaku:-1,k:0,list:[]};
-    let pend=-1,cpuT=0,ask=null,lastCpu=-1,result=null,resultT=0;
+    let pend=-1,cpuT=0,ask=null,lastCpu=-1,result=null,resultT=0,reachFx=[0,0];
+    /* 打牌音(自分・CPU共通)とリーチ宣言音 */
+    const SND={dahai(){A.noise({type:'bandpass',f:2400,dur:.05,vol:.28,q:2.5});A.tone({f:210,f2:110,type:'triangle',dur:.07,vol:.14});},
+      reach(){SND.dahai();A.tone({f:880,when:.08,dur:.12,vol:.15});A.tone({f:1320,when:.16,dur:.2,vol:.16});}};
+    function sndDiscard(p,first){if(first){SND.reach();reachFx[p]=1.4;banner(p===0?'リーチ！':'CPU リーチ',{small:true});}else SND.dahai();}
     const say=(s,t)=>{msg=s;msgT=t||3;};
     const RT=(id,x,y,w,h,o)=>mjRenderTile(g0,id>>2,x,y,w,h,Object.assign({red:MJX.isRed(id)},o||{}));
     let g0=null; // draw 中の描画先
@@ -39,7 +43,7 @@ registerGame({
       avail=M17_ASSIST_YAKU.map((_,i)=>E.available(i));
       anyMangan=E.find(-1,1,250).length>0;
       hand=[];rest=R.pool[0].slice();sel=-1;ev=null;timeLeft=BUILD_SEC;pick={yaku:-1,k:0,list:[]};
-      pend=-1;ask=null;lastCpu=-1;result=null;phase='build';
+      pend=-1;ask=null;lastCpu=-1;result=null;reachFx=[0,0];phase='build';
       if(!anyMangan){place(E.nearest());say('この配牌では満貫以上の聴牌が作れません。一番近い聴牌で進みます（この局はロンできません）',6);}
       else say('役をえらぶか、牌をタップして13枚えらんでね',4);
     }
@@ -72,7 +76,7 @@ registerGame({
     }
     /* ---- 切り合い ---- */
     function myDiscard(id){
-      const fu=m17Discard(R,0,id);pend=-1;A.tick();
+      const first=R.turnNo[0]===0,fu=m17Discard(R,0,id);pend=-1;sndDiscard(0,first);
       if(fu)say('自分の待ち牌を切ったのでフリテンです',4);
       const w=m17CheckRon(R,1,id);
       if(w){endRon(1,id,w);return;}
@@ -80,7 +84,7 @@ registerGame({
       if(R.end)endDraw();else cpuT=.7;
     }
     function cpuDiscard(){
-      const id=m17CpuDiscard(R,1,RNG);m17Discard(R,1,id);lastCpu=id;
+      const id=m17CpuDiscard(R,1,RNG),first=R.turnNo[1]===0;m17Discard(R,1,id);lastCpu=id;sndDiscard(1,first);
       const w=m17CheckRon(R,0,id);
       if(w){ask={id,w};A.ok();return;}
       if(R.waits[0].some(x=>x.tile===id>>2)&&!R.furiten[0])
@@ -162,7 +166,16 @@ registerGame({
       MJX.drawBtn(g0,BL.ok,'けってい '+Math.ceil(timeLeft)+'s',th,{off:!canDecide(),col:canDecide()?'#e0567a':null,size:16});
     }
     const yakuBtn=i=>{const L=BL.yaku;return {x:L.x0+(i%L.cols)*(L.w+L.gap),y:L.y+Math.floor(i/L.cols)*(L.h+L.gap),w:L.w,h:L.h};};
-    function river(L,ids,hl){ids.forEach((id,i)=>{const c=cellAt(L,i);RT(id,c.x,c.y,L.w,L.h,{sel:id===hl});});}
+    function river(L,ids,hl){ // 1枚目はリーチ宣言牌なので横向き。同じ段の後ろは横幅の差だけずらす
+      const dx=L.h-L.w;
+      ids.forEach((id,i)=>{const c=cellAt(L,i);
+        if(i===0){g0.save();g0.translate(c.x+L.h/2,c.y+L.h-L.w/2);g0.rotate(-Math.PI/2);RT(id,-L.w/2,-L.h/2,L.w,L.h,{sel:id===hl});g0.restore();return;}
+        RT(id,c.x+(i<(L.cols||99)?dx:0),c.y,L.w,L.h,{sel:id===hl});});}
+    function reachBadge(p,x,y){ // リーチ宣言済みの印(宣言直後は少し点滅)
+      if(!R.turnNo[p])return;
+      const on=reachFx[p]<=0||Math.floor(reachFx[p]*6)%2===0;
+      rr(g0,x,y,46,16,8);g0.fillStyle=on?'#e0567a':'rgba(224,86,122,.45)';g0.fill();
+      MJX.text(g0,'リーチ',x+23,y+8,10,'#fff','center',800);}
     function drawPlay(){
       header();
       MJX.text(g0,'のこり '+(17-R.turnNo[0])+'/17巡',W-14,90,12,th.sub,'right');
@@ -170,10 +183,10 @@ registerGame({
       for(let i=0;i<13;i++){const x=(W-13*24)/2+i*24;
         if(showCpu)RT(R.hand[1][i],x,PL.cpuHand.y,PL.cpuHand.w,PL.cpuHand.h);
         else mjRenderTile(g0,0,x,PL.cpuHand.y,PL.cpuHand.w,PL.cpuHand.h,{back:true});}
-      MJX.text(g0,'CPU',14,160,11,th.sub);river(PL.cpuRiver,R.river[1],lastCpu);
+      MJX.text(g0,'CPU',14,160,11,th.sub);reachBadge(1,14,188);river(PL.cpuRiver,R.river[1],lastCpu);
       if(R.furiten[1])MJX.text(g0,'フリテン',14,178,10,th.good,'left',800);
-      MJX.text(g0,'あなた',14,308,11,th.sub);river(PL.myRiver,R.river[0],-1);
-      if(phase==='play'&&!ask)MJX.text(g0,R.turn===0?'あなたの番：のこりから1枚えらんで、もう一度タップで切る':'CPUが考え中…',W/2,262,12,R.turn===0?th.text:th.sub,'center',800);
+      MJX.text(g0,'あなた',14,308,11,th.sub);reachBadge(0,14,336);river(PL.myRiver,R.river[0],-1);
+      if(phase==='play'&&!ask)MJX.text(g0,R.turn===0?(R.turnNo[0]===0?'1打目はリーチ宣言：1枚えらんで、もう一度タップでリーチ':'あなたの番：のこりから1枚えらんで、もう一度タップで切る'):'CPUが考え中…',W/2,262,12,R.turn===0?th.text:th.sub,'center',800);
       if(msgT>0)MJX.text(g0,msg,W/2,242,12,th.accent,'center',800);
       for(let i=0;i<13;i++){const c=cellAt(PL.hand,i);RT(R.hand[0][i],c.x,c.y,PL.hand.w,PL.hand.h);}
       MJX.text(g0,R.valid[0]?'待ち':'待ち（この局はロンなし）',14,444,11,th.sub);
@@ -223,6 +236,7 @@ registerGame({
       update(dt){
         if(msgT>0)msgT-=dt;
         if(resultT>0)resultT-=dt;
+        for(let p=0;p<2;p++)if(reachFx[p]>0)reachFx[p]-=dt;
         if(phase==='build'){timeLeft-=dt;if(timeLeft<=0){timeLeft=0;decide(true);}}
         else if(phase==='play'&&!ask&&R.turn===1&&!R.end){cpuT-=dt;if(cpuT<=0)cpuDiscard();}
       },
