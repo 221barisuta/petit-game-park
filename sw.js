@@ -3,7 +3,7 @@
    インストール済みPWAでも、オンラインで開けば常に最新の index.html を表示する。
    オフライン時はキャッシュにフォールバックして起動できる。
    ファイルを更新したら CACHE_VERSION を上げること（古いキャッシュは自動削除）。 */
-const CACHE_VERSION = 'pgp2-v78';
+const CACHE_VERSION = 'pgp2-v79';
 const NAV_TIMEOUT = 3500; // HTMLのネットワーク取得がこれを超えたらキャッシュfallback(ms)
 const PRECACHE = [
   './',
@@ -11,7 +11,11 @@ const PRECACHE = [
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
-  './og.jpg'
+  './og.jpg',
+  './games/mj-common.js',
+  './games/mj-17-assist.js',
+  './games/mj-17.js',
+  './assets/tiles/tiles.png'
 ];
 
 self.addEventListener('install', e => {
