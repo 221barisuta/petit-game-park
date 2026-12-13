@@ -1,9 +1,11 @@
 /* プチゲー★パーク service worker
-   HTML(ナビゲーション) は network-first、その他アセットは cache優先(stale-while-revalidate)。
+   HTML(ナビゲーション)とゲームのJS は network-first、その他アセットは cache優先(stale-while-revalidate)。
+   JSもnetwork-firstにするのは、新しいindex.htmlと古いJSが組み合わさるのを防ぐため。
+   取得はブラウザのHTTPキャッシュ(GitHub Pagesは10分)を通さずサーバーに確かめる。
    インストール済みPWAでも、オンラインで開けば常に最新の index.html を表示する。
    オフライン時はキャッシュにフォールバックして起動できる。
    ファイルを更新したら CACHE_VERSION を上げること（古いキャッシュは自動削除）。 */
-const CACHE_VERSION = 'pgp2-v83';
+const CACHE_VERSION = 'pgp2-v84';
 const NAV_TIMEOUT = 3500; // HTMLのネットワーク取得がこれを超えたらキャッシュfallback(ms)
 const PRECACHE = [
   './',
@@ -22,7 +24,7 @@ self.addEventListener('install', e => {
   // skipWaiting は install では呼ばない。更新トーストのボタン操作で待機SWを起こす
   e.waitUntil(
     caches.open(CACHE_VERSION)
-      .then(c => c.addAll(PRECACHE))
+      .then(c => c.addAll(PRECACHE.map(u => new Request(u, { cache: 'reload' }))))
   );
 });
 
@@ -39,12 +41,13 @@ self.addEventListener('activate', e => {
   );
 });
 
-// HTML(ナビゲーション)用 network-first: 取得成功でキャッシュ更新しつつ返す。
+// HTML(ナビゲーション)とJS用 network-first: 取得成功でキャッシュ更新しつつ返す。
 // 遅い/失敗時は短いタイムアウトでキャッシュfallback(取得は裏で続行しキャッシュ更新)。
-function networkFirstHtml(req) {
+function networkFirst(req, isHtml) {
   return caches.open(CACHE_VERSION).then(cache => {
-    const fallback = cache.match(req).then(hit => hit || cache.match('./index.html'));
-    const network = fetch(req).then(res => {
+    const fallback = cache.match(req).then(hit => hit || (isHtml ? cache.match('./index.html') : undefined));
+    // ナビゲーションのRequestには追加オプションを付けられないので、HTMLはそのまま取得
+    const network = (isHtml ? fetch(req) : fetch(req, { cache: 'no-cache' })).then(res => {
       if (res && res.ok) cache.put(req, res.clone());
       return res;
     });
@@ -67,8 +70,8 @@ self.addEventListener('fetch', e => {
   // ナビゲーション/HTML は network-first
   const isHtml = req.mode === 'navigate'
     || url.pathname === '/' || url.pathname.endsWith('/index.html');
-  if (isHtml) {
-    e.respondWith(networkFirstHtml(req));
+  if (isHtml || url.pathname.endsWith('.js')) {
+    e.respondWith(networkFirst(req, isHtml));
     return;
   }
 
