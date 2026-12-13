@@ -127,12 +127,14 @@ const MJX=(()=>{
     g.textAlign='center';g.textBaseline='middle';g.fillText(label,b.x+b.w/2,b.y+b.h/2+1);
     g.restore();
   }
-  function text(g,s,x,y,size,col,align,weight){
+  function text(g,s,x,y,size,col,align,weight,maxW){ // maxW: はみ出す時は横に縮める
     g.fillStyle=col;g.font=`${weight||700} ${size}px ${FONT}`;
-    g.textAlign=align||'left';g.textBaseline='middle';g.fillText(s,x,y);
+    g.textAlign=align||'left';g.textBaseline='middle';if(maxW)g.fillText(s,x,y,maxW);else g.fillText(s,x,y);
   }
+  /* 打牌音(麻雀ゲーム共通): 短い「カチッ」。A は ctx.audio */
+  function dahai(A){A.noise({type:'bandpass',f:2400,dur:.05,vol:.28,q:2.5});A.tone({f:210,f2:110,type:'triangle',dur:.07,vol:.14});}
   return {EXTRA_YAKU,YAKUMAN,isKokushi,judgeFull,doraCount,isMangan,limitName,scoreValue,
-    tileOf,isRed,counts,redCount,sortIds,THEMES,drawTable,hit,drawBtn,text};
+    tileOf,isRed,counts,redCount,sortIds,THEMES,drawTable,hit,drawBtn,text,dahai};
 })();
 
 /* ---- 追加役・点数の selftest ---- */
