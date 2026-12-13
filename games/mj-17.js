@@ -21,7 +21,7 @@ registerGame({
     let hand=[],rest=[],sel=-1,ev=null,timeLeft=BUILD_SEC,avail=[],anyMangan=true,pick={yaku:-1,k:0,list:[]};
     let pend=-1,cpuT=0,ask=null,lastCpu=-1,result=null,resultT=0,reachFx=[0,0];
     /* 打牌音(自分・CPU共通)とリーチ宣言音 */
-    const SND={dahai(){A.noise({type:'bandpass',f:2400,dur:.05,vol:.28,q:2.5});A.tone({f:210,f2:110,type:'triangle',dur:.07,vol:.14});},
+    const SND={dahai(){MJX.dahai(A);},
       reach(){SND.dahai();A.tone({f:880,when:.08,dur:.12,vol:.15});A.tone({f:1320,when:.16,dur:.2,vol:.16});}};
     function sndDiscard(p,first){if(first){SND.reach();reachFx[p]=1.4;banner(p===0?'リーチ！':'CPU リーチ',{small:true});}else SND.dahai();}
     const say=(s,t)=>{msg=s;msgT=t||3;};
